@@ -20,6 +20,9 @@ The original application provided an excellent Win32/GDI+ shell, a robust settin
 ### 🌇 Maghrib Hijri Rollover
 In Islamic tradition, the day changes at sunset. The app calculates the exact Maghrib time for your location and flips the Hijri date, the tray tooltip, and the moon phase icon precisely at that moment, rather than at midnight. 
 
+### 🎉 Islamic Events (offline)
+The popup names today's event — Islamic New Year, Ashura, Mid-Sha'ban, Ramadan begins, Laylat al-Qadr, Eid al-Fitr, Day of Arafah, Eid al-Adha — in all six languages, computed offline from the Hijri month number in the cached API data. It follows the Maghrib rollover and never shows an event unless the Hijri date is verified against real calendar data. Toggle in Settings → Religious.
+
 ### 🌙 8-Phase Moon Icons
 The system tray icon displays one of 8 embedded moon phases mapped mathematically to the current Hijri day of the month.
 

@@ -121,33 +121,6 @@ impl TrayIcon {
         unsafe { let _ = Shell_NotifyIconW(NIM_MODIFY, &d); }
     }
 
-    pub fn set_default_icon(&mut self) {
-        let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
-        let hicon = unsafe {
-            LoadImageW(
-                Some(hinst.into()),
-                PWSTR(1 as *mut u16),
-                IMAGE_ICON,
-                0,
-                0,
-                LR_DEFAULTSIZE,
-            )
-            .map(|h| HICON(h.0))
-            .unwrap_or_default()
-        };
-        if hicon.0.is_null() {
-            return;
-        }
-        if !self.icon.0.is_null() && self.icon.0 != hicon.0 {
-            unsafe { let _ = DestroyIcon(self.icon); }
-        }
-        self.icon = hicon;
-        let mut d = self.base();
-        d.uFlags = NIF_ICON;
-        d.hIcon = hicon;
-        unsafe { let _ = Shell_NotifyIconW(NIM_MODIFY, &d); }
-    }
-
     pub fn set_icon_bytes(&mut self, bytes: &[u8]) {
         let path = std::env::temp_dir().join("prayertray_dyn.ico");
         if std::fs::write(&path, bytes).is_ok() {

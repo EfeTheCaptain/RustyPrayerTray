@@ -146,8 +146,14 @@ pub struct App {
     times_date: Date,
     hijri_day: u32,
     hijri_month: String,
+    hijri_month_num: u32,
     /// Hijri date of tomorrow (from the cached month array); None at month boundaries.
-    hijri_next: Option<(u32, String)>,
+    hijri_next: Option<(u32, String, u32)>,
+    /// Tomorrow's six times from the cached month array; None at month boundaries.
+    tomorrow_times: Option<[u16; 6]>,
+    /// True when tomorrow is the 1st of the next Gregorian month: after Isha, today's
+    /// times (self.times) already answer "next fajr", no fetch needed.
+    tomorrow_is_next_month: bool,
     /// Pre-fetched next Gregorian month (last-2-days safety net for the Maghrib rollover).
     next_month: Option<aladhan::AladhanResponse>,
     /// Day the next-month pre-fetch was last attempted (one try per day).
@@ -165,6 +171,10 @@ pub struct App {
 }
 
 const KEYS: [&str; 6] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
+
+/// Staging filename shared by the update download and the swap; a mismatch here
+/// destroyed the running exe on update (see ZORDER_POSTMORTEM-era update bug).
+const NEW_EXE: &str = "RustyPrayerTray-new.exe";
 
 impl App {
     pub fn run() {
@@ -190,7 +200,10 @@ impl App {
             times_date: Date::new(1, 1, 1),
             hijri_day: 1,
             hijri_month: String::new(),
+            hijri_month_num: 0,
             hijri_next: None,
+            tomorrow_times: None,
+            tomorrow_is_next_month: false,
             next_month: None,
             next_month_tried: Date::new(1, 1, 1),
             last_tooltip: String::new(),
@@ -284,6 +297,9 @@ impl App {
         // Drop the pre-fetch: it belongs to the previous month/method/location.
         self.next_month = None;
         self.next_month_tried = Date::new(1, 1, 1);
+        self.tomorrow_times = None;
+        self.tomorrow_is_next_month = false;
+        self.hijri_month_num = 0;
         let today = self.today();
         let response = aladhan::fetch_month(
             self.cfg.latitude,
@@ -295,11 +311,20 @@ impl App {
         if let Some(resp) = response {
             if let Some(day) = aladhan::find_by_date(&resp, &today) {
                 self.times = aladhan::times_from_day(day);
-                let (hj_day, hj_month) = aladhan::hijri_from_day(day);
+                let (hj_day, hj_month, hj_num) = aladhan::hijri_from_day(day);
                 self.hijri_day = hj_day;
                 self.hijri_month = hj_month;
+                self.hijri_month_num = hj_num;
                 let tomorrow = today.add_days(1);
-                self.hijri_next = aladhan::find_by_date(&resp, &tomorrow).map(aladhan::hijri_from_day);
+                let tomorrow_day = aladhan::find_by_date(&resp, &tomorrow);
+                self.hijri_next = tomorrow_day.map(aladhan::hijri_from_day);
+                if let Some(day) = tomorrow_day {
+                    self.tomorrow_times = Some(aladhan::times_from_day(day));
+                } else {
+                    // Tomorrow is the 1st of next month: today's array answers "next fajr".
+                    self.tomorrow_times = None;
+                    self.tomorrow_is_next_month = true;
+                }
                 aladhan::save_to_cache(
                     self.cfg.latitude,
                     self.cfg.longitude,
@@ -341,13 +366,13 @@ impl App {
 
     /// The Hijri day used everywhere for display: before Maghrib it is today's date,
     /// after Maghrib the Islamic day has already rolled over to tomorrow.
-    fn get_current_hijri_date(&self) -> (u32, String) {
+    fn get_current_hijri_date(&self) -> (u32, String, u32) {
         let (_, now_min, _) = time::now_local();
         let maghrib = self.times[5];
         if maghrib > 0 && now_min >= maghrib as u32 {
             // Tomorrow within the cached Gregorian month.
             if let Some(next) = &self.hijri_next {
-                return (next.0, next.1.clone());
+                return (next.0, next.1.clone(), next.2);
             }
             // Boundary evening: tomorrow is in the next Gregorian month.
             let tomorrow = self.today().add_days(1);
@@ -360,10 +385,11 @@ impl App {
             }
             // No data at all: advance locally (capped, self-corrects at the midnight recompute).
             if self.hijri_day < 30 {
-                return (self.hijri_day + 1, self.hijri_month.clone());
+                // 0 month number = unknown: event lookup skips this fallback.
+                return (self.hijri_day + 1, self.hijri_month.clone(), 0);
             }
         }
-        (self.hijri_day, self.hijri_month.clone())
+        (self.hijri_day, self.hijri_month.clone(), self.hijri_month_num)
     }
 
     /// Last 2 days of the Gregorian month: fetch next month off-thread once per day, so the
@@ -459,23 +485,34 @@ impl App {
             }
         }
         let tomorrow = today.add_days(1);
-        let response = aladhan::fetch_month(
-            self.cfg.latitude,
-            self.cfg.longitude,
-            tomorrow.year,
-            tomorrow.month,
-            self.cfg.calculation_method,
-        );
-        if let Some(resp) = response {
-            if let Some(day) = aladhan::find_by_date(&resp, &tomorrow) {
-                let times = aladhan::times_from_day(day);
+        if let Some(times) = self.tomorrow_times {
+            // Same calendar month: tomorrow's times are already in the cached array, no I/O.
+            let fajr_at = abs_of(tomorrow, times[0]);
+            (Some("fajr"), Some(fajr_at), Self::format_countdown(fajr_at - now))
+        } else if self.tomorrow_is_next_month && self.times[0] != 0 {
+            // Month boundary: after Isha the next fajr is tomorrow's, and today's array
+            // (self.times) already holds it — no network call.
+            let fajr_at = abs_of(tomorrow, self.times[0]);
+            (Some("fajr"), Some(fajr_at), Self::format_countdown(fajr_at - now))
+        } else {
+            // True rare-error path (e.g. corrupt cache, times unpopulated): fetch.
+            let resp = aladhan::fetch_month(
+                self.cfg.latitude,
+                self.cfg.longitude,
+                tomorrow.year,
+                tomorrow.month,
+                self.cfg.calculation_method,
+            );
+            let times = resp
+                .as_ref()
+                .and_then(|r| aladhan::find_by_date(r, &tomorrow))
+                .map(aladhan::times_from_day);
+            if let Some(times) = times {
                 let fajr_at = abs_of(tomorrow, times[0]);
                 (Some("fajr"), Some(fajr_at), Self::format_countdown(fajr_at - now))
             } else {
                 (None, None, String::new())
             }
-        } else {
-            (None, None, String::new())
         }
     }
 
@@ -515,7 +552,7 @@ impl App {
                 countdown
             )
         };
-        let (hj_day, hj_month) = self.get_current_hijri_date();
+        let (hj_day, hj_month, _) = self.get_current_hijri_date();
         let hijri = format!("{} {}", hj_day, hj_month);
         let tip = format!("{}\n{}", tip, hijri);
         if let Some(tray) = &mut self.tray {
@@ -878,7 +915,7 @@ impl App {
         }
 
         let hijri = if self.cfg.show_hijri_date {
-            let (hj_day, hj_month) = self.get_current_hijri_date();
+            let (hj_day, hj_month, _) = self.get_current_hijri_date();
             format!("{} {}", hj_day, hj_month)
         } else {
             String::new()
@@ -897,12 +934,30 @@ impl App {
         }
     }
 
-    /// Popup line: today's special day — removed (hijri events require offline calculation).
+    /// Popup line: today's Islamic event, from the fixed table below. Empty when the
+    /// hijri date is unverified or no event falls on it.
     fn todays_event(&self) -> String {
         if !self.cfg.show_islamic_events {
             return String::new();
         }
-        String::new()
+        let (day, month, num) = self.get_current_hijri_date();
+        // Never assert an event on an unverified date: month number 0 comes from the
+        // local day+1 fallback arm (no data), where the event line must stay empty.
+        if month.is_empty() || num == 0 {
+            return String::new();
+        }
+        let key = match (num, day) {
+            (1, 1) => "newYear",
+            (1, 10) => "ashura",
+            (8, 15) => "midShaban",
+            (9, 1) => "ramadanStart",
+            (9, 27) => "laylatQadr",
+            (10, 1) => "eidFitr",
+            (12, 9) => "arafah",
+            (12, 10) => "eidAdha",
+            _ => return String::new(),
+        };
+        i18n::event(key).to_string()
     }
 
     /// Popup fast line: fast-day itself all day; else the eve notice from Maghrib onward.
@@ -1077,7 +1132,7 @@ impl App {
         std::thread::spawn(move || {
             let dest = std::env::current_exe()
                 .ok()
-                .and_then(|e| e.parent().map(|d| d.join("RustyPrayerTray-new.exe")));
+                .and_then(|e| e.parent().map(|d| d.join(NEW_EXE)));
             let ok = dest.as_deref().map(|d| update::download(&asset, d)).unwrap_or(false);
             unsafe {
                 let _ = PostMessageW(
@@ -1094,7 +1149,7 @@ impl App {
     fn on_update_downloaded(&mut self, ok: bool, info: UpdateInfo) {
         let title = i18n::t("app.name").to_string();
         let Some(exe) = std::env::current_exe().ok() else { return };
-        let dest = exe.parent().map(|d| d.join("PrayerTray-new.exe")).unwrap_or_default();
+        let dest = exe.parent().map(|d| d.join(NEW_EXE)).unwrap_or_default();
         if !ok {
             Self::open_url(&info.url);
             return;
@@ -1113,6 +1168,10 @@ impl App {
             Ok(())
         })();
         if swap.is_err() {
+            // `old` exists only if the exe->old rename succeeded; restore before deleting the download.
+            if old.exists() {
+                let _ = std::fs::rename(&old, &exe);
+            }
             let _ = std::fs::remove_file(&dest);
             self.notify(&title, i18n::t("update.failed"));
             return;
@@ -1122,7 +1181,6 @@ impl App {
             release_single_instance();
             self.exit();
         } else {
-            let _ = std::fs::rename(&exe, &dest);
             let _ = std::fs::rename(&old, &exe);
             let _ = std::fs::remove_file(&dest);
             self.notify(&title, i18n::t("update.failed"));

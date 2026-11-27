@@ -311,15 +311,6 @@ impl Widget {
         }
     }
 
-    pub fn clear_icon(&mut self) {
-        if self.has_icon && !self.icon.0.is_null() {
-            unsafe { let _ = DestroyIcon(self.icon); }
-        }
-        self.icon = HICON::default();
-        self.has_icon = false;
-        self.rerender();
-    }
-
     fn resize_to_content(&mut self) {
         self.refresh_slot_basis(); // reset count slot on font change even with an empty tail
         let f_main = self.main_font();

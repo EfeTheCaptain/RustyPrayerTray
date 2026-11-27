@@ -14,17 +14,6 @@ pub fn taskbar() -> Option<HWND> {
     unsafe { FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.is_invalid()) }
 }
 
-/// Is the taskbar window visible? If hidden (e.g. by a fullscreen app), return false.
-pub fn taskbar_visible() -> bool {
-    unsafe {
-        if let Some(h) = taskbar() {
-            IsWindowVisible(h).as_bool()
-        } else {
-            false
-        }
-    }
-}
-
 /// Is a specific taskbar HWND visible?
 pub fn taskbar_visible_for(h: HWND) -> bool {
     unsafe { IsWindowVisible(h).as_bool() }

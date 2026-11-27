@@ -53,6 +53,8 @@ pub struct AladhanHijri {
 #[derive(Deserialize, Clone, Serialize)]
 pub struct AladhanHijriMonth {
     pub en: String,
+    #[serde(default)]
+    pub number: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -146,7 +148,8 @@ pub fn fetch_month(lat: f64, lng: f64, year: i32, month: u32, method: u8) -> Opt
         API_BASE, year, month, lat, lng, method
     );
     let body = get_string(&url, None)?;
-    serde_json::from_str::<AladhanResponse>(&body).ok()
+    let resp = serde_json::from_str::<AladhanResponse>(&body).ok()?;
+    Some(resp)
 }
 
 /// Save fetched data to cache.
@@ -173,11 +176,6 @@ pub fn find_by_date<'a>(response: &'a AladhanResponse, date: &Date) -> Option<&'
     response.data.iter().find(|d| d.date.gregorian.date == key)
 }
 
-/// Find today's entry in the month's data by matching gregorian.date.
-pub fn find_today<'a>(response: &'a AladhanResponse, today: &'a Date) -> Option<&'a AladhanDay> {
-    find_by_date(response, today)
-}
-
 /// Extract prayer times in minutes since midnight, in KEYS order (fajr, sunrise, dhuhr, asr, maghrib, isha).
 pub fn times_from_day(day: &AladhanDay) -> [u16; 6] {
     [
@@ -190,9 +188,9 @@ pub fn times_from_day(day: &AladhanDay) -> [u16; 6] {
     ]
 }
 
-/// Extract hijri day number from an AladhanDay.
-pub fn hijri_from_day(day: &AladhanDay) -> (u32, String) {
+/// Extract hijri day number, month name, and month number from an AladhanDay.
+pub fn hijri_from_day(day: &AladhanDay) -> (u32, String, u32) {
     let day_num: u32 = day.date.hijri.day.parse().unwrap_or(1);
     let month_name = day.date.hijri.month.en.clone();
-    (day_num, month_name)
+    (day_num, month_name, day.date.hijri.month.number)
 }

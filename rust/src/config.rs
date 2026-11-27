@@ -26,8 +26,6 @@ pub const CALC_METHOD_NAMES: [&str; 7] = [
 
 /// PopupX/PopupY unset sentinel (C# int.MinValue).
 pub const POPUP_UNSET: i32 = i32::MIN;
-/// TimezoneHours "use system timezone" sentinel.
-pub const TZ_SYSTEM: f64 = 999.0;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]

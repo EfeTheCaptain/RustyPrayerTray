@@ -7,6 +7,36 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- **Self-update could destroy the installed exe**: the update download was staged under
+  `RustyPrayerTray-new.exe` while the swap looked for `PrayerTray-new.exe`, so the rename
+  always failed after the running exe had been renamed to `.old`, and no path restored it —
+  the next launch deleted the `.old` backup, leaving nothing to start. One shared filename
+  constant now covers both sides, and every failure path restores the original exe before
+  reporting.
+- **Nightly UI-thread stalls after Isha**: with no prayer left for today, the countdown asked
+  the network for tomorrow's times — synchronously, on the window thread, every 20 s until
+  midnight (up to an 8 s freeze per tick, late or lost azan if a prayer minute fell inside
+  one). Tomorrow's times now come from the already-cached month array, and on the last day of
+  a Gregorian month from today's array; the after-Isha path performs no I/O at all.
+- **Prefetch no longer evicts the offline cache**: the next-month background prefetch now
+  saves its response, so month-end recomputes no longer cache-miss and refetch.
+
+### Added
+
+- **Islamic events are back**: the Religious → "Show Islamic events" checkbox now works. The
+  popup shows the day's event — Islamic New Year, Ashura, Mid-Sha'ban, Ramadan begins,
+  Laylat al-Qadr, Eid al-Fitr, Day of Arafah, Eid al-Adha — translated in all six languages,
+  computed offline from the Hijri month number and day already present in the API response.
+  The line follows the Maghrib rollover like the Hijri date does, and it stays **empty**
+  whenever the Hijri date is not verified against real calendar data — the app never asserts
+  a religious date it is not sure of.
+
+### Removed
+
+- Dead code from the C# port era: `TZ_SYSTEM`, `find_today`, `taskbar_visible`,
+  `tick_count64`, `today_key`, `day_key_offset`, `utc_offset_hours`, `set_default_icon`,
+  `clear_icon` (≈85 lines, zero callers).
+
 - **Multi-monitor fullscreen z-order bleed**: with a fullscreen app on Monitor A, clicking the
   taskbar on Monitor B no longer pops the pill over the game. Full write-up:
   [docs/ZORDER_POSTMORTEM.md](docs/ZORDER_POSTMORTEM.md).
