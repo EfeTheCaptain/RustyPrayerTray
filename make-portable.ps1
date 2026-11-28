@@ -43,8 +43,8 @@ $RustDir  = Join-Path $RepoRoot 'rust'
 $Target   = 'x86_64-pc-windows-msvc'
 $ExeName  = 'RustyPrayerTray.exe'
 $DistDir  = if ($OutDir) { [System.IO.Path]::GetFullPath($OutDir) } else { Join-Path $RepoRoot 'dist' }
-$StageDir = Join-Path $DistDir 'PrayerTray-portable'
-$ZipPath  = Join-Path $DistDir 'PrayerTray-portable-win-x64.zip'
+$StageDir = Join-Path $DistDir 'RustyPrayerTray-portable'
+$ZipPath  = Join-Path $DistDir 'RustyPrayerTray-portable-win-x64.zip'
 
 function Find-VcVars {
     # Already in a VS Developer shell? Then the environment is set up.
@@ -105,7 +105,7 @@ New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 $destExe = Join-Path $StageDir 'RustyPrayerTray.exe'
 Copy-Item -LiteralPath $builtExe -Destination $destExe -Force
 
-$bareExe = Join-Path $DistDir 'PrayerTray-win-x64.exe'
+$bareExe = Join-Path $DistDir 'RustyPrayerTray-win-x64.exe'
 Copy-Item -LiteralPath $builtExe -Destination $bareExe -Force
 
 if (-not $NoPortableData) {
