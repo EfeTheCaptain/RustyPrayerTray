@@ -3,7 +3,7 @@
 All notable changes to PrayerTray are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [1.1.0] - 2026-11-28
 
 ### Fixed
 
