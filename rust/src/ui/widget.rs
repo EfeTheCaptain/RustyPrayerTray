@@ -65,6 +65,7 @@ unsafe extern "system" fn win_event_proc(
 pub struct Widget {
     pub hwnd: HWND,
     app_hwnd: HWND,
+    friendly: Option<String>,
     device: Option<String>,
     pub anchor_right: bool,
     pub offset: i32,
@@ -116,14 +117,16 @@ fn zdebug(msg: &str) {
 }
 
 impl Widget {
-    pub fn new(app_hwnd: HWND, device: Option<String>) -> Box<Self> {
+    pub fn new(app_hwnd: HWND, friendly: Option<String>, device: Option<String>) -> Box<Self> {
         gdip::init();
-        let tb = taskbar::taskbar_for_device(device.as_deref());
+        let tb = displays::by_saved_name(friendly.as_deref(), device.as_deref())
+            .and_then(|m| taskbar::taskbar_for_device(Some(m.device.as_str())));
         let scale = tb.map(taskbar::scale_of).unwrap_or(1.0);
 
         let mut widget = Box::new(Self {
             hwnd: HWND::default(),
             app_hwnd,
+            friendly,
             device,
             anchor_right: true,
             offset: 12,
@@ -209,6 +212,10 @@ impl Widget {
 
     pub fn device_name(&self) -> Option<&str> {
         self.device.as_deref()
+    }
+
+    pub fn friendly_name(&self) -> Option<&str> {
+        self.friendly.as_deref()
     }
 
     fn s(&self, v: f32) -> i32 {
@@ -347,7 +354,7 @@ impl Widget {
             // Per-monitor fullscreen occupancy: any root window fully covering THIS monitor,
             // regardless of focus — so a game on monitor A stays hidden while the user clicks
             // the taskbar on monitor B. The foreground window plays no role here.
-            if let Some(screen) = displays::by_device(self.device.as_deref()) {
+            if let Some(screen) = displays::by_saved_name(self.friendly.as_deref(), self.device.as_deref()) {
                 if let Some(cls) = taskbar::is_fullscreen_on_monitor(&screen.bounds) {
                     want_hidden = true;
                     culprit = cls;
@@ -357,7 +364,10 @@ impl Widget {
             // never gate a show. IsWindowVisible is a style bit — a fullscreen game covering
             // the bar does NOT clear it, so this stays false in every normal case.
             if !want_hidden {
-                let tb = taskbar::taskbar_for_device(self.device.as_deref());
+                let screen = displays::by_saved_name(self.friendly.as_deref(), self.device.as_deref());
+                let tb = taskbar::taskbar_for_device(
+                    screen.as_ref().map(|m| m.device.as_str()).or(self.device.as_deref()),
+                );
                 if tb.map_or(false, |h| !taskbar::taskbar_visible_for(h)) {
                     want_hidden = true;
                     culprit = "<taskbar hidden>".into();
@@ -442,8 +452,8 @@ impl Widget {
     /// The band the pill lives in: (strip rect, right edge, left edge). The right edge stops at
     /// the tray cluster so the pill never lands under the clock.
     fn strip(&self) -> Option<(RECT, i32, i32)> {
-        let screen = displays::by_device(self.device.as_deref())?;
-        let tb = taskbar::taskbar_for_device(self.device.as_deref());
+        let screen = displays::by_saved_name(self.friendly.as_deref(), self.device.as_deref())?;
+        let tb = taskbar::taskbar_for_device(Some(screen.device.as_str()));
         let on_its_bar = tb
             .and_then(displays::from_window)
             .map(|m| m.device.eq_ignore_ascii_case(&screen.device))
@@ -497,6 +507,8 @@ impl Widget {
         // Reparent to the taskbar of the monitor we are now on, so the pill rides that
         // monitor's taskbar z-band.
         if let Some(m) = displays::all().iter().find(|m| x >= m.bounds.left && x < m.bounds.right) {
+            self.friendly = m.friendly_id.clone();
+            self.device = Some(m.device.clone());
             if let Some(new_tb) = taskbar::taskbar_for_device(Some(m.device.as_str())) {
                 unsafe {
                     let _ = SetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT, new_tb.0 as isize);
@@ -547,8 +559,8 @@ impl Widget {
         if self.drag_from.is_some() {
             return; // the pointer owns the position until the button comes up
         }
-        let Some(screen) = displays::by_device(self.device.as_deref()) else { return };
-        let tb = taskbar::taskbar_for_device(self.device.as_deref());
+        let Some(screen) = displays::by_saved_name(self.friendly.as_deref(), self.device.as_deref()) else { return };
+        let tb = taskbar::taskbar_for_device(Some(screen.device.as_str()));
         let on_its_bar = tb
             .and_then(displays::from_window)
             .map(|m| m.device.eq_ignore_ascii_case(&screen.device))

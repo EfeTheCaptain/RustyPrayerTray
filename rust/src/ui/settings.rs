@@ -533,9 +533,19 @@ impl Dialog {
         let mi = self
             .monitors
             .iter()
-            .position(|m| match &cfg.monitor_device_name {
-                None => m.primary,
-                Some(d) => m.device.eq_ignore_ascii_case(d),
+            .position(|m| {
+                if let Some(f) = &cfg.monitor_friendly_name {
+                    if m.friendly_id
+                        .as_deref()
+                        .is_some_and(|id| id.eq_ignore_ascii_case(f))
+                    {
+                        return true;
+                    }
+                }
+                match &cfg.monitor_device_name {
+                    None => m.primary,
+                    Some(d) => m.device.eq_ignore_ascii_case(d),
+                }
             })
             .or_else(|| self.monitors.iter().position(|m| m.primary))
             .unwrap_or(0);
@@ -613,7 +623,13 @@ impl Dialog {
         }
         c.font_scale_pct = SIZE_STEPS[controls::combo_sel(self.item(ID_FONTSIZE)).clamp(0, 5) as usize];
         if let Some(m) = self.monitors.get(controls::combo_sel(self.item(ID_MONITOR)).max(0) as usize) {
-            c.monitor_device_name = if m.primary { None } else { Some(m.device.clone()) };
+            if m.primary {
+                c.monitor_device_name = None;
+                c.monitor_friendly_name = None;
+            } else {
+                c.monitor_device_name = Some(m.device.clone());
+                c.monitor_friendly_name = m.friendly_id.clone();
+            }
         }
         if let Ok(off) = controls::get_text(self.item(ID_OFFSET)).trim().parse::<i32>() {
             c.widget_offset = off.clamp(0, 2000);

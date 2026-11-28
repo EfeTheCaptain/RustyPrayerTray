@@ -285,7 +285,7 @@ impl App {
 
     fn build_widget(&mut self) {
         self.widget = None; // drop the old window/hooks first
-        let mut w = Widget::new(self.hwnd, self.cfg.monitor_device_name.clone());
+        let mut w = Widget::new(self.hwnd, self.cfg.monitor_friendly_name.clone(), self.cfg.monitor_device_name.clone());
         w.anchor_right = !self.cfg.widget_anchor.eq_ignore_ascii_case("Left");
         w.offset = self.cfg.widget_offset;
         w.hide_on_fullscreen = self.cfg.hide_on_fullscreen;
@@ -1027,10 +1027,16 @@ impl App {
             match result {
                 SettingsResult::Retry => continue,
                 SettingsResult::Ok => {
-                    // Monitor change is the only thing live preview defers.
-                    let current = self.widget.as_ref().and_then(|w| w.device_name()).unwrap_or("").to_string();
-                    let wanted = self.cfg.monitor_device_name.clone().unwrap_or_default();
-                    if !current.eq_ignore_ascii_case(&wanted) {
+                    // Monitor change is the only thing live preview defers. Compare the
+                    // ladder-resolved monitors, not the raw keys: a GDI renumber across
+                    // wake must not force a rebuild.
+                    let (wf, wd) = self.widget.as_ref()
+                        .map(|w| (w.friendly_name().map(str::to_owned), w.device_name().map(str::to_owned)))
+                        .unwrap_or((None, None));
+                    let (cf, cd) = (self.cfg.monitor_friendly_name.clone(), self.cfg.monitor_device_name.clone());
+                    let same = displays::by_saved_name(wf.as_deref(), wd.as_deref()).map(|m| m.device)
+                        == displays::by_saved_name(cf.as_deref(), cd.as_deref()).map(|m| m.device);
+                    if !same {
                         self.build_widget();
                     }
                     self.update_tray_icon();
@@ -1293,6 +1299,11 @@ impl WindowHandler for App {
                 if wparam.0 as u32 == PBT_APMRESUMESUSPEND || wparam.0 as u32 == PBT_APMRESUMEAUTOMATIC {
                     self.refresh_now();
                     self.update_tray_icon();
+                    // GDI display numbers can change across wake; re-assert position without
+                    // touching visibility (postmortem law: no ShowWindow path here).
+                    if let Some(w) = self.widget.as_mut() {
+                        w.sync_position();
+                    }
                 }
                 None // let DefWindowProc return TRUE for the broadcast
             }

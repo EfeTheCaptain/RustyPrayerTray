@@ -38,6 +38,9 @@ pub struct AppConfig {
     pub widget_offset: i32,
     pub theme: String, // Auto | Dark | Light | Midnight | Slate | Warm
     pub monitor_device_name: Option<String>,
+    /// Stable CCD identity of the saved monitor; survives GDI renumbering across wake.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor_friendly_name: Option<String>,
     pub hide_on_fullscreen: bool,
     pub lock_widget: bool,
     pub language: String, // auto | en | ar | fr | tr | ur | id
@@ -76,6 +79,7 @@ impl Default for AppConfig {
             widget_offset: 12,
             theme: "Auto".into(),
             monitor_device_name: None,
+            monitor_friendly_name: None,
             hide_on_fullscreen: true,
             lock_widget: false,
             language: "auto".into(),

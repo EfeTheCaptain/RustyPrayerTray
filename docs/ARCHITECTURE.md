@@ -145,7 +145,9 @@ takes ownership of posted heap payloads with `Box::from_raw`.
 A hidden **top-level** (not message-only) window receives the broadcasts that drive
 self-healing:
 
-- `WM_POWERBROADCAST` (resume from sleep → refresh times),
+- `WM_POWERBROADCAST` (resume from sleep → refresh times **and re-assert the pill's position**
+  via `Widget::sync_position` — position only, never visibility, so the z-order choke point
+  stays the only ShowWindow path; see §5.1),
 - `WM_TIMECHANGE` (clock/timezone change → re-arm notifications),
 - `WM_SETTINGCHANGE` (Windows light/dark flip when the theme is on Auto),
 - the `TaskbarCreated` broadcast (Explorer restarted → re-add the tray icon and rebuild the
@@ -187,7 +189,40 @@ Differences from upstream, all user-visible:
   `native/net.rs` adapter-probing layer) to keep the app ultra-lightweight: no `GetIfTable2`
   polling, no ICMP probe thread, no per-day usage store. What remains in the pill is prayer
   information only.
+- **Stable monitor identity** — the pill's locked-monitor setting survives sleep/wake GDI
+  renumbering (CCD hardware identity with a GDI-name fallback; see §5.1).
 - **Hide-over-fullscreen that actually works on multi-monitor** — see section 3.
+
+### 5.1 Stable Monitor Identity (surviving sleep/wake renumbering)
+
+The pill can be locked to a specific monitor. The naive key — the GDI device name
+(`\\.\DISPLAY2`, what `GetMonitorInfoW` returns in `szDevice`) — is **not stable**: Windows
+reassigns those numbers whenever the display stack re-initialises (sleep/wake, re-attach,
+mode changes; MS Learn: on `WM_DISPLAYCHANGE` any monitor may leave the desktop and its
+identity becomes invalid). An app persisting it as "preferred monitor" silently loses the
+lookup after wake and falls back to the primary — which is exactly how the pill used to end
+up on the wrong screen every wake.
+
+The fix keys the lock on the **CCD (Connectivity API) identity** instead:
+`QueryDisplayConfig` → per-target `DISPLAYCONFIG_TARGET_DEVICE_NAME`, preferring the
+DIDIT friendly name ("HP E242" — the same string the Settings dropdown shows) and falling
+back to the permanently-stable `monitorDevicePath`. `Monitor` carries it as
+`friendly_id`, stamped by one CCD pass in `displays::all()`.
+
+Resolution is one ladder — `displays::by_saved_name(saved_friendly, saved_device)`:
+1. saved hardware identity matches a current monitor's `friendly_id` → that monitor;
+2. else the saved GDI name matches `device` → that monitor (old configs keep working);
+3. else → primary (monitor genuinely gone; matches the user's explicit default).
+
+Both keys are persisted (`MonitorFriendlyName` + `MonitorDeviceName`; primary = neither).
+Every positioning/parenting path — creation, `position_core`, strip geometry, the hide-net —
+resolves through the ladder, never the raw key; drag-to-move rebinds both keys; wake calls
+`sync_position` to re-place the pill after Windows reshuffled the desktop; the settings-OK
+rebuild check compares *resolved* monitors so a renumber alone never rebuilds the pill.
+
+Accepted limitation: two physically identical same-model monitors report the same DIDIT
+friendly name, so ladder rung 1 cannot distinguish them (primary vs non-primary still can).
+Considered and accepted — far rarer than the guaranteed wake-break it replaces.
 
 ## Files (`rust/src/`)
 
@@ -197,7 +232,7 @@ Differences from upstream, all user-visible:
 | `datetime.rs` | Civil-date ↔ Rata Die helpers (no chrono) |
 | `i18n/` | Language runtime + generated string catalog (en/ar/fr/tr/ur/id, RTL) |
 | `native/taskbar.rs` | Taskbar find/geometry, per-monitor fullscreen occupancy, DPI |
-| `native/displays.rs` | Monitor enumeration + CCD friendly names |
+| `native/displays.rs` | Monitor enumeration + CCD friendly names + stable monitor identity (§5.1) |
 | `native/startup.rs` | HKCU Run key + StartupApproved handling |
 | `native/reg.rs` | Registry open/query/enumerate wrappers (RAII key handle) |
 | `native/quiet.rs` | Busy detection: shell notification state + mic-in-use probe |

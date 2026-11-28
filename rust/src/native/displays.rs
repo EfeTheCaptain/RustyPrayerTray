@@ -25,6 +25,8 @@ pub struct Monitor {
     pub bounds: RECT,
     pub work: RECT,
     pub primary: bool,
+    /// Stable CCD identity (DIDIT friendly name, else device path); None when CCD unavailable.
+    pub friendly_id: Option<String>,
 }
 
 fn info_of(h: HMONITOR) -> Option<Monitor> {
@@ -43,8 +45,67 @@ fn info_of(h: HMONITOR) -> Option<Monitor> {
                 bounds: mi.monitorInfo.rcMonitor,
                 work: mi.monitorInfo.rcWork,
                 primary: (mi.monitorInfo.dwFlags & 1) != 0, // MONITORINFOF_PRIMARY
+                friendly_id: None, // filled by all() from CCD
             }
         })
+}
+
+/// CCD map: GDI source name (`\\.\DISPLAYx`) -> stable identity (DIDIT friendly name,
+/// else monitor device path). Same pass as `friendly_names()`, so one CCD query per call.
+fn ccd_ids() -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    unsafe {
+        let (mut n_path, mut n_mode) = (0u32, 0u32);
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut n_path, &mut n_mode) != ERROR_SUCCESS {
+            return map;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); n_path as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); n_mode as usize];
+        if QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut n_path,
+            paths.as_mut_ptr(),
+            &mut n_mode,
+            modes.as_mut_ptr(),
+            None,
+        ) != ERROR_SUCCESS
+        {
+            return map;
+        }
+        for p in &paths[..(n_path as usize).min(paths.len())] {
+            let mut src = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                    size: std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+                    adapterId: p.sourceInfo.adapterId,
+                    id: p.sourceInfo.id,
+                },
+                ..Default::default()
+            };
+            if DisplayConfigGetDeviceInfo(&mut src.header) != 0 {
+                continue;
+            }
+            let mut tgt = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                    size: std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                    adapterId: p.targetInfo.adapterId,
+                    id: p.targetInfo.id,
+                },
+                ..Default::default()
+            };
+            if DisplayConfigGetDeviceInfo(&mut tgt.header) != 0 {
+                continue;
+            }
+            let gdi = wsz(&src.viewGdiDeviceName);
+            let name = wsz(&tgt.monitorFriendlyDeviceName);
+            let id = if name.trim().is_empty() { wsz(&tgt.monitorDevicePath) } else { name };
+            if !gdi.trim().is_empty() && !id.trim().is_empty() {
+                map.insert(gdi, id);
+            }
+        }
+    }
+    map
 }
 
 pub fn all() -> Vec<Monitor> {
@@ -60,6 +121,13 @@ pub fn all() -> Vec<Monitor> {
     let mut list: Vec<Monitor> = Vec::new();
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut list as *mut _ as isize));
+    }
+    let ids = ccd_ids();
+    for m in list.iter_mut() {
+        m.friendly_id = ids
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&m.device))
+            .map(|(_, v)| v.clone());
     }
     list
 }
@@ -159,12 +227,24 @@ pub fn friendly_label(m: &Monitor, names: &HashMap<String, String>) -> String {
         .unwrap_or_else(|| fallback_name(&m.device))
 }
 
-/// Monitor by device name (case-insensitive), else primary — WinForms TargetScreen semantics.
-pub fn by_device(device: Option<&str>) -> Option<Monitor> {
+/// Monitor by saved name: CCD identity first (survives GDI renumbering across sleep/wake),
+/// then GDI device name, then primary.
+pub fn by_saved_name(friendly: Option<&str>, device: Option<&str>) -> Option<Monitor> {
+    let list = all();
+    if let Some(f) = friendly {
+        if !f.is_empty() {
+            if let Some(m) = list
+                .iter()
+                .find(|m| m.friendly_id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(f)))
+            {
+                return Some(m.clone());
+            }
+        }
+    }
     if let Some(d) = device {
         if !d.is_empty() {
-            if let Some(m) = all().into_iter().find(|m| m.device.eq_ignore_ascii_case(d)) {
-                return Some(m);
+            if let Some(m) = list.iter().find(|m| m.device.eq_ignore_ascii_case(d)) {
+                return Some(m.clone());
             }
         }
     }

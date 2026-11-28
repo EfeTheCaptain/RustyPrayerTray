@@ -7,6 +7,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- **Pill returns to its locked monitor after sleep/wake**: the monitor was remembered by the
+  GDI slot name (`\\.\DISPLAY2`), which Windows reassigns when the display stack re-inits on
+  wake — the lookup then missed and the pill silently fell back to the primary monitor.
+  The monitor is now identified by its stable hardware identity (the friendly name / device
+  path Windows itself shows in display settings), with the old GDI name kept as a fallback
+  for existing configs. Wake also re-asserts the pill's position (position-only, the
+  z-order choke point is untouched), drag-to-move rebinds the saved identity, and the
+  settings-OK rebuild check now compares resolved monitors instead of raw slot names.
+- **Portable outputs renamed to the product name**: `make-portable.ps1` staged
+  `PrayerTray-portable/`, `PrayerTray-portable-win-x64.zip` and `PrayerTray-win-x64.exe`
+  under `dist\`; all three are now `RustyPrayerTray-*`. Settings data location unchanged.
+
 - **Self-update could destroy the installed exe**: the update download was staged under
   `RustyPrayerTray-new.exe` while the swap looked for `PrayerTray-new.exe`, so the rename
   always failed after the running exe had been renamed to `.old`, and no path restored it —

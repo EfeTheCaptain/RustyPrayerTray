@@ -44,6 +44,7 @@ The taskbar pill displays a specific icon based on the current prayer window:
     *   `TIMER_WATCH` (1s): A lightweight watchdog for fullscreen Z-order visibility.
 *   **Urgency Tinting:** The countdown color linearly blends from normal to urgent over the final 15 minutes, switching to "seconds" format in the final minute.
 *   **Intelligent Caching:** The Aladhan cache is a single JSON file valid for 7 days. It is method-aware (changing the calculation method invalidates it) and keeps the last known data in memory during offline states so the UI never blanks out. It also pre-fetches the next month in the background on the final 2 days of the Gregorian month.
+*   **Stable Monitor Identity:** The pill remembers its locked monitor by the monitor's hardware identity (Windows' friendly target name / device path), not the GDI slot name (`\\.\DISPLAYn`) — those get reassigned when Windows re-inits the display stack after sleep/wake, which used to bounce the pill onto the primary monitor. Resolution ladder: hardware identity first, the GDI name (saved alongside) as fallback, primary only when the monitor is truly gone. Wake re-asserts the pill's position without touching visibility.
 
 ---
 
