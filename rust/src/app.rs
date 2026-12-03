@@ -246,9 +246,11 @@ impl App {
             app.show_popup();
         }
         unsafe {
-            SetTimer(Some(hwnd), TIMER_POS, 30_000, None);
-            SetTimer(Some(hwnd), TIMER_DATA, 20_000, None);
-            SetTimer(Some(hwnd), TIMER_WATCH, 1_000, None);
+            SetTimer(Some(hwnd), TIMER_DATA, 20_000, None); // always
+            if app.widget.is_some() {
+                SetTimer(Some(hwnd), TIMER_POS, 30_000, None);
+                SetTimer(Some(hwnd), TIMER_WATCH, 1_000, None);
+            }
         }
 
         // First run: detect off-thread, then open Settings prefilled (port of FirstRunDetect).
@@ -285,6 +287,9 @@ impl App {
 
     fn build_widget(&mut self) {
         self.widget = None; // drop the old window/hooks first
+        if !self.cfg.show_widget {
+            return;
+        }
         let mut w = Widget::new(self.hwnd, self.cfg.monitor_friendly_name.clone(), self.cfg.monitor_device_name.clone());
         w.anchor_right = !self.cfg.widget_anchor.eq_ignore_ascii_case("Left");
         w.offset = self.cfg.widget_offset;
@@ -1027,17 +1032,30 @@ impl App {
             match result {
                 SettingsResult::Retry => continue,
                 SettingsResult::Ok => {
-                    // Monitor change is the only thing live preview defers. Compare the
-                    // ladder-resolved monitors, not the raw keys: a GDI renumber across
-                    // wake must not force a rebuild.
-                    let (wf, wd) = self.widget.as_ref()
-                        .map(|w| (w.friendly_name().map(str::to_owned), w.device_name().map(str::to_owned)))
-                        .unwrap_or((None, None));
-                    let (cf, cd) = (self.cfg.monitor_friendly_name.clone(), self.cfg.monitor_device_name.clone());
-                    let same = displays::by_saved_name(wf.as_deref(), wd.as_deref()).map(|m| m.device)
-                        == displays::by_saved_name(cf.as_deref(), cd.as_deref()).map(|m| m.device);
-                    if !same {
-                        self.build_widget();
+                    // Widget visibility toggle takes precedence; build_widget() now respects show_widget.
+                    self.build_widget(); // creates or destroys live
+                    // Monitor change check (existing logic) — only if widget still exists after toggle.
+                    if self.widget.is_some() {
+                        let (wf, wd) = self.widget.as_ref()
+                            .map(|w| (w.friendly_name().map(str::to_owned), w.device_name().map(str::to_owned)))
+                            .unwrap_or((None, None));
+                        let (cf, cd) = (self.cfg.monitor_friendly_name.clone(), self.cfg.monitor_device_name.clone());
+                        let same = displays::by_saved_name(wf.as_deref(), wd.as_deref()).map(|m| m.device)
+                            == displays::by_saved_name(cf.as_deref(), cd.as_deref()).map(|m| m.device);
+                        if !same {
+                            self.build_widget();
+                        }
+                    }
+                    // Timer rebuild: kill all, DATA always, POS+WATCH only if widget exists.
+                    unsafe {
+                        let _ = KillTimer(Some(self.hwnd), TIMER_POS);
+                        let _ = KillTimer(Some(self.hwnd), TIMER_DATA);
+                        let _ = KillTimer(Some(self.hwnd), TIMER_WATCH);
+                        SetTimer(Some(self.hwnd), TIMER_DATA, 20_000, None); // always
+                        if self.widget.is_some() {
+                            SetTimer(Some(self.hwnd), TIMER_POS, 30_000, None);
+                            SetTimer(Some(self.hwnd), TIMER_WATCH, 1_000, None);
+                        }
                     }
                     self.update_tray_icon();
                     break;
@@ -1045,10 +1063,13 @@ impl App {
                 SettingsResult::Cancel => break,
             }
         }
+        // On Cancel, config was reverted; widget state unchanged. Restart timers per current widget.
         unsafe {
-            SetTimer(Some(self.hwnd), TIMER_POS, 30_000, None);
-            SetTimer(Some(self.hwnd), TIMER_DATA, 20_000, None);
-            SetTimer(Some(self.hwnd), TIMER_WATCH, 1_000, None);
+            SetTimer(Some(self.hwnd), TIMER_DATA, 20_000, None); // always
+            if self.widget.is_some() {
+                SetTimer(Some(self.hwnd), TIMER_POS, 30_000, None);
+                SetTimer(Some(self.hwnd), TIMER_WATCH, 1_000, None);
+            }
         }
         if let Some(w) = &mut self.widget {
             w.resume();

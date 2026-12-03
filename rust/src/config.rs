@@ -43,6 +43,7 @@ pub struct AppConfig {
     pub monitor_friendly_name: Option<String>,
     pub hide_on_fullscreen: bool,
     pub lock_widget: bool,
+    pub show_widget: bool,          // NEW
     pub language: String, // auto | en | ar | fr | tr | ur | id
     pub show_hijri_date: bool,
     pub show_islamic_events: bool,
@@ -82,6 +83,7 @@ impl Default for AppConfig {
             monitor_friendly_name: None,
             hide_on_fullscreen: true,
             lock_widget: false,
+            show_widget: true,          // NEW
             language: "auto".into(),
             show_hijri_date: true,
             show_islamic_events: true,

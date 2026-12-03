@@ -3,7 +3,7 @@
 
 pub const LANGS: usize = 6;
 
-pub static UI: [(&str, [&str; LANGS]); 134] = [
+pub static UI: [(&str, [&str; LANGS]); 135] = [
     ("adhan.madinah", ["Madinah", "المدينة", "Médine", "Medine", "مدینہ", "Madinah"]),
     ("adhan.makkah", ["Makkah", "مكة", "La Mecque", "Mekke", "مکہ", "Makkah"]),
     ("app.name", ["Prayer Tray", "أوقات الصلاة", "Heures de Prière", "Namaz Vakitleri", "نماز کے اوقات", "Waktu Salat"]),
@@ -51,6 +51,7 @@ pub static UI: [(&str, [&str; LANGS]); 134] = [
     ("chk.showHijri", ["Show Hijri date", "إظهار التاريخ الهجري", "Afficher la date hégirienne", "Hicri tarihi göster", "ہجری تاریخ دکھائیں", "Tampilkan tanggal Hijriah"]),
     ("chk.sunnahFast", ["Sunnah fast reminder", "تذكير صيام السنة", "Rappel du jeûne surérogatoire", "Sünnet orucu hatırlatıcısı", "سنت روزے کی یاد دہانی", "Pengingat puasa sunnah"]),
     ("chk.use24", ["Use 24-hour clock", "نظام 24 ساعة", "Format 24 heures", "24 saat biçimi", "24 گھنٹے ka نظام", "Gunakan format 24 jam"]),
+    ("chk.showWidget", ["Show taskbar widget", "Show taskbar widget", "Show taskbar widget", "Show taskbar widget", "Show taskbar widget", "Show taskbar widget"]),
     ("label.trayIcon", ["Tray icon", "أيقونة الشريط", "Icône de la barre", "Tepsi simgesi", "ٹری آئیکن", "Ikon baki"]),
     ("city.myLocation", ["My location", "موقعي", "Ma position", "Konumum", "میرا مقام", "Lokasi saya"]),
     ("combo.customFile", ["Custom file…", "ملف مخصص…", "Fichier perso…", "Özel dosya…", "حسب ضرورت فائل…", "Berkas khusus…"]),

@@ -3,6 +3,21 @@
 All notable changes to PrayerTray are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+- **The taskbar pill can be turned off entirely** — a new "Show taskbar widget" switch in
+  Settings -> Appearance. Off means the pill window is not created at all (no taskbar presence,
+  no reposition/watch timers); the tray icon, its info/tooltip, and all prayer-time reminders and
+  notifications keep working exactly as before. Existing installs default to on, so nothing changes
+  until you switch it off.
+
+### Fixed
+- **In-app update check no longer misreports the version** — the "dev build" test treated any
+  version `<= 1.0.0` as a non-updating dev build, so a genuine v1.0.0 install could never
+  self-update and reported itself as `v0.0.0`. Only the `0.0.0` default (and pre-1.0 dev builds)
+  is now treated as dev; v1.0.0 and later compare and update normally.
+
 ## [1.1.0] - 2026-11-28
 
 ### Fixed

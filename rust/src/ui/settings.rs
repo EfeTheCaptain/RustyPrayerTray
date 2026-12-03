@@ -81,6 +81,7 @@ const ID_OFFSET: i32 = 245;
 const ID_MONITOR: i32 = 246;
 const ID_H24: i32 = 247;
 const ID_HIDEFS: i32 = 248;
+const ID_SHOWWIDGET: i32 = 249;
 const ID_SHOWHIJRI: i32 = 250;
 const ID_SHOWEVENTS: i32 = 252;
 const ID_SUNNAH: i32 = 253;
@@ -444,6 +445,8 @@ impl Dialog {
         self.check_at(1, ID_H24, i18n::t("chk.use24"), LBL_X, y, 380);
         y += ROW_H;
         self.check_at(1, ID_HIDEFS, i18n::t("chk.hideFs"), LBL_X, y, 380);
+        y += ROW_H;
+        self.check_at(1, ID_SHOWWIDGET, i18n::t("chk.showWidget"), LBL_X, y, 380);
 
         // --- Religious ---
         let mut y = Y0;
@@ -557,6 +560,7 @@ impl Dialog {
         controls::combo_set(self.item(ID_CALCMETHOD), cmi as i32);
         controls::set_checked(self.item(ID_H24), cfg.use24_hour);
         controls::set_checked(self.item(ID_HIDEFS), cfg.hide_on_fullscreen);
+        controls::set_checked(self.item(ID_SHOWWIDGET), cfg.show_widget);
         controls::set_checked(self.item(ID_SHOWHIJRI), cfg.show_hijri_date);
         controls::set_checked(self.item(ID_SHOWEVENTS), cfg.show_islamic_events);
         controls::set_checked(self.item(ID_SUNNAH), cfg.sunnah_fast_reminder);
@@ -637,6 +641,7 @@ impl Dialog {
         c.use24_hour = controls::checked(self.item(ID_H24));
         c.calculation_method = config::CALC_METHODS[controls::combo_sel(self.item(ID_CALCMETHOD)).clamp(0, 6) as usize];
         c.hide_on_fullscreen = controls::checked(self.item(ID_HIDEFS));
+        c.show_widget = controls::checked(self.item(ID_SHOWWIDGET));
         c.show_hijri_date = controls::checked(self.item(ID_SHOWHIJRI));
         c.show_islamic_events = controls::checked(self.item(ID_SHOWEVENTS));
         c.sunnah_fast_reminder = controls::checked(self.item(ID_SUNNAH));
@@ -947,6 +952,10 @@ impl Dialog {
                 ID_HIDEFS => {
                     let v = controls::checked(self.item(ID_HIDEFS));
                     self.live(|c| c.hide_on_fullscreen = v);
+                }
+                ID_SHOWWIDGET => {
+                    let v = controls::checked(self.item(ID_SHOWWIDGET));
+                    self.live(|c| c.show_widget = v);
                 }
                 ID_SHOWHIJRI => {
                     let v = controls::checked(self.item(ID_SHOWHIJRI));
