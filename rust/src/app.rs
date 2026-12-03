@@ -1021,6 +1021,11 @@ impl App {
                         SetTimer(Some(self.hwnd), TIMER_WATCH, 1_000, None);
                     }
                 }
+                if self.widget.is_some() {
+                    // Populate the new pill immediately (startup does recompute()+data_tick());
+                    // otherwise it shows its empty placeholder until the next TIMER_DATA tick (~20s).
+                    self.data_tick();
+                }
                 self.update_tray_icon();
             }
             CMD_SETTINGS => self.run_settings(None),
