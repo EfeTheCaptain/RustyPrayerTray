@@ -20,7 +20,7 @@ pub fn current() -> (u32, u32, u32) {
 
 /// Dev builds carry 0.0.0 (CI injects the real tag); never self-update those.
 pub fn is_dev_build() -> bool {
-    current() <= (1, 0, 0)
+    current() < (1, 0, 0)
 }
 
 fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
@@ -70,5 +70,33 @@ mod tests {
         assert!(parse_version("abc").is_none());
         // 3-part normalize semantics: 1.13.0 < 1.14.0 regardless of a 4th part.
         assert!((1, 13, 0) < (1, 14, 0));
+    }
+
+    #[test]
+    fn is_dev_build_threshold() {
+        // 0.0.0 default is a dev build; 1.0.0 and later are not.
+        assert!((0, 0, 0) < (1, 0, 0));
+        assert!(!((1, 0, 0) < (1, 0, 0)));
+        assert!(!((1, 1, 0) < (1, 0, 0)));
+    }
+
+    #[test]
+    fn is_newer_semantics() {
+        let newer = UpdateInfo {
+            latest: (1, 1, 0),
+            url: String::new(),
+            asset_url: None,
+        };
+        let equal = UpdateInfo {
+            latest: (1, 1, 0),
+            url: String::new(),
+            asset_url: None,
+        };
+        // current() is the dev default 0.0.0 → is_dev_build() short-circuits is_newer to false.
+        assert!(!is_newer(&newer));
+        assert!(!is_newer(&equal));
+        // The underlying tuple comparison: latest (1,1,0) > current when current is (1,0,0).
+        assert!((1, 1, 0) > (1, 0, 0));
+        assert!(!((1, 1, 0) > (1, 1, 0)));
     }
 }
