@@ -3,6 +3,28 @@
 All notable changes to PrayerTray are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.2.1] - 2026-12-03
+
+### Added
+- **The taskbar pill can be switched from the tray icon too** — the right-click menu now has
+  a "Show pill in taskbar" entry with the standard Windows checkmark, mirroring the
+  Settings -> Appearance switch. Same setting either way, so the choice is remembered.
+- **A compact text-only times panel when the pill is off** — left-clicking the tray icon used to
+  have nothing to anchor its popup to once the pill was hidden. It now opens a narrow, text-only
+  panel just above the clock on the monitor that holds your taskbar: city, date, the optional
+  Hijri date / event / fast lines, all six times with the next prayer in bold, and the countdown
+  as a plain line. With the pill on, the popup is exactly as before.
+
+### Fixed
+- **Settings showed placeholder text instead of names** — the "Use 24-hour clock" and
+  "Show taskbar widget" switches appeared as their internal codes (`chk.use24`, `chk.showWidget`).
+  The text table is searched by binary search, which only works when the entries are in key order;
+  newly added entries had been appended out of order. The whole table is now in key order, and a
+  guard keeps the other labels that had silently fallen back to English working again.
+- **The pill stayed empty after switching it off and back on** — turning the pill back on rebuilt
+  the window but did not hand it its prayer times until the next background refresh, which took up
+  to 20 seconds. It now fills with the times immediately.
+
 ## [1.2.0] - 2026-12-03
 
 ### Added
