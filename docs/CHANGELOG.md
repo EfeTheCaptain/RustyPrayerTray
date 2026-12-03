@@ -3,7 +3,7 @@
 All notable changes to PrayerTray are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-03
 
 ### Added
 - **The taskbar pill can be turned off entirely** — a new "Show taskbar widget" switch in
