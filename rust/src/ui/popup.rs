@@ -52,6 +52,7 @@ pub struct Popup {
     pinned: bool,
     saved_x: i32,
     saved_y: i32,
+    compact: bool,
     positioning: bool,
     pin_box: RECT,
     width: i32,
@@ -81,6 +82,7 @@ impl Popup {
             pinned: false,
             saved_x: i32::MIN,
             saved_y: i32::MIN,
+            compact: false,
             positioning: false,
             pin_box: RECT::default(),
             width: 268,
@@ -149,9 +151,11 @@ impl Popup {
         hijri: &str,
         event: &str,
         fast: &str,
+        compact: bool,
     ) {
         self.widget_rect = widget_rect;
         self.anchor_right = anchor_right;
+        self.compact = compact;
         self.city = city.into();
         self.date = format!("{:02}-{:02}-{:04}", date.day, date.month, date.year);
         self.hijri = hijri.into();
@@ -161,9 +165,35 @@ impl Popup {
         self.next_label = rows.iter().find(|r| r.is_next).map(|r| r.label.clone()).unwrap_or_default();
         self.rows = rows;
 
-        self.width = scaled(268);
-        let row_h = scaled(38);
-        self.height = self.header_h() + self.rows.len() as i32 * row_h + scaled(16);
+        if self.compact {
+            // Compact text-only panel over the tray. Width fixed; smaller row height and tighter header/padding.
+            self.width = scaled(220);
+            let compact_row_h = scaled(19);
+            // Height must mirror exactly what `render_compact` draws: top pad, city, date,
+            // the optional hijri/event/fast lines, every prayer row, the optional countdown
+            // line, then the bottom pad. Any line omitted here gets clipped off-window.
+            let mut h = scaled(10) // top pad
+                + scaled(16) // city
+                + scaled(14); // date
+            h += self.rows.len() as i32 * compact_row_h;
+            if !self.hijri.is_empty() {
+                h += scaled(14);
+            }
+            if !self.event.is_empty() {
+                h += scaled(14);
+            }
+            if !self.fast.is_empty() {
+                h += scaled(14);
+            }
+            if !self.countdown.is_empty() {
+                h += scaled(14);
+            }
+            self.height = h + scaled(10); // bottom pad
+        } else {
+            self.width = scaled(268);
+            let row_h = scaled(38);
+            self.height = self.header_h() + self.rows.len() as i32 * row_h + scaled(16);
+        }
         self.position();
         self.invalidate();
         unsafe {
@@ -175,7 +205,55 @@ impl Popup {
 
     fn position(&mut self) {
         self.positioning = true;
-        let (x, y) = if self.pinned && self.saved_x != i32::MIN {
+        let (x, y) = if self.compact {
+            // Compact: taskbar-tray anchored, ignoring pin state. Falls back to widget rect path.
+            let fallback = || -> Option<(i32, i32)> {
+                let tb = crate::native::taskbar::taskbar()?;
+                let bar = crate::native::taskbar::window_rect(tb)?;
+                let tray_left = crate::native::taskbar::tray_notify_left(tb);
+                let mon = displays::all()
+                    .into_iter()
+                    .find(|m| bar.left >= m.bounds.left && bar.left < m.bounds.right)
+                    .or_else(displays::primary)?;
+                if bar.right - bar.left >= bar.bottom - bar.top {
+                    // Horizontal taskbar: place above bar, right edge near tray cluster.
+                    let x = (tray_left + 8).saturating_sub(self.width);
+                    let x = x.clamp(mon.bounds.left + 8, (mon.bounds.right - self.width - 8).max(mon.bounds.left));
+                    let y = bar.top - 8 - self.height;
+                    if y < mon.work.top {
+                        Some((x, bar.bottom + 8))
+                    } else {
+                        Some((x, y))
+                    }
+                } else {
+                    // Vertical taskbar: place beside bar.
+                    let x = if bar.left <= mon.work.left {
+                        bar.right + 8
+                    } else {
+                        bar.left - 8 - self.width
+                    };
+                    let x = x.clamp(mon.work.left + 8, (mon.work.right - self.width - 8).max(mon.work.left));
+                    let y = bar.bottom - 8 - self.height;
+                    let y = y.clamp(mon.work.top + 8, (mon.work.bottom - self.height - 8).max(mon.work.top));
+                    Some((x, y))
+                }
+            };
+            fallback().unwrap_or_else(|| {
+                // Fallback to widget-rect based anchor, matching full-mode behaviour.
+                let b = displays::all()
+                    .into_iter()
+                    .find(|m| self.widget_rect.left >= m.bounds.left && self.widget_rect.left < m.bounds.right)
+                    .or_else(displays::primary)
+                    .map(|m| m.bounds)
+                    .unwrap_or_default();
+                let x = if self.anchor_right {
+                    self.widget_rect.right - self.width
+                } else {
+                    self.widget_rect.left
+                };
+                (x.clamp(b.left + 8, b.right - self.width - 8), self.widget_rect.top - 8 - self.height)
+            })
+        } else if self.pinned && self.saved_x != i32::MIN {
             let wa = displays::all()
                 .into_iter()
                 .find(|m| {
@@ -253,6 +331,9 @@ impl Popup {
     }
 
     fn render(&mut self, g: &Graphics) {
+        if self.compact {
+            return self.render_compact(g);
+        }
         let pal = theme::current();
         g.clear(pal.panel);
 
@@ -367,6 +448,68 @@ impl Popup {
             y += row_h;
         }
 
+    }
+
+    fn render_compact(&mut self, g: &Graphics) {
+        let pal = theme::current();
+        g.clear(pal.panel);
+
+        let rtl = i18n::is_rtl();
+        let fs = theme::font_scale();
+        let fam = theme::family();
+        let f_city = Font::new_pt(&fam, 9.5 * fs, gdip::STYLE_BOLD);
+        let f_text = Font::new_pt(&fam, 9.0 * fs, gdip::STYLE_REGULAR);
+        let f_row_b = Font::new_pt(&fam, 9.0 * fs, gdip::STYLE_BOLD);
+
+        let text = SolidBrush::new(pal.text);
+        let dim = SolidBrush::new(pal.text_dim);
+        let accent = SolidBrush::new(pal.accent);
+
+        let pad = scaled(10) as f32;
+        let w = self.width as f32;
+        let hdr_align = if rtl { gdip::ALIGN_FAR } else { gdip::ALIGN_NEAR };
+        let sf_hdr = StringFormat::new(hdr_align, gdip::ALIGN_NEAR);
+
+        let mut y = pad;
+        g.draw_string(&self.city, &f_city, &text, gdip::rectf(pad, y, w - 2.0 * pad, scaled(19) as f32), &sf_hdr);
+        y += scaled(16) as f32;
+        g.draw_string(&self.date, &f_text, &dim, gdip::rectf(pad, y, w - 2.0 * pad, scaled(14) as f32), &sf_hdr);
+        y += scaled(14) as f32;
+        if !self.hijri.is_empty() {
+            g.draw_string(&self.hijri, &f_text, &dim, gdip::rectf(pad, y, w - 2.0 * pad, scaled(14) as f32), &sf_hdr);
+            y += scaled(14) as f32;
+        }
+        if !self.event.is_empty() {
+            g.draw_string(&self.event, &f_text, &accent, gdip::rectf(pad, y, w - 2.0 * pad, scaled(14) as f32), &sf_hdr);
+            y += scaled(14) as f32;
+        }
+        if !self.fast.is_empty() {
+            g.draw_string(&self.fast, &f_text, &accent, gdip::rectf(pad, y, w - 2.0 * pad, scaled(14) as f32), &sf_hdr);
+            y += scaled(14) as f32;
+        }
+
+        // Prayer rows: label leading edge, time trailing edge of the same line.
+        let sf_label = StringFormat::new(if rtl { gdip::ALIGN_FAR } else { gdip::ALIGN_NEAR }, gdip::ALIGN_CENTER);
+        let sf_time = StringFormat::new(if rtl { gdip::ALIGN_NEAR } else { gdip::ALIGN_FAR }, gdip::ALIGN_CENTER);
+        for r in &self.rows {
+            let fg = if r.is_next {
+                &accent
+            } else if r.is_sunrise {
+                &dim
+            } else {
+                &text
+            };
+            let font = if r.is_next { &f_row_b } else { &f_text };
+            let rect = gdip::rectf(pad, y, w - 2.0 * pad, scaled(19) as f32);
+            g.draw_string(&r.label, font, fg, rect, &sf_label);
+            g.draw_string(&r.time, font, fg, rect, &sf_time);
+            y += scaled(19) as f32;
+        }
+
+        if !self.countdown.is_empty() {
+            let chip = format!("{} {} {}", self.next_label, i18n::t("popup.in"), self.countdown);
+            g.draw_string(&chip, &f_text, &dim, gdip::rectf(pad, y, w - 2.0 * pad, scaled(14) as f32), &sf_hdr);
+        }
     }
 
     /// Thumbtack in the top corner; filled accent when pinned, hollow otherwise.

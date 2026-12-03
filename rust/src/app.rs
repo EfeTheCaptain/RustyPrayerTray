@@ -940,8 +940,9 @@ impl App {
             .map(|w| (w.screen_rect(), w.anchor_right))
             .unwrap_or_default();
         let city = self.cfg.city.clone();
+        let compact = self.widget.is_none();
         if let Some(p) = &mut self.popup {
-            p.show_times(&city, today, rows, &shown, rect, anchor_right, &hijri, &event, &fast);
+            p.show_times(&city, today, rows, &shown, rect, anchor_right, &hijri, &event, &fast, compact);
         }
     }
 
