@@ -81,6 +81,7 @@ const CMD_SETTINGS: usize = 1004;
 const CMD_STOP_SOUND: usize = 1005;
 const CMD_CHECK_UPDATES: usize = 1006;
 const CMD_LOCK: usize = 1009;
+const CMD_SHOW_WIDGET: usize = 1010;
 const CMD_EXIT: usize = 1008;
 
 /// Update-check result; lparam = Box<Option<UpdateInfo>> raw.
@@ -848,6 +849,11 @@ impl App {
                 CMD_LOCK,
                 i18n::t("menu.lockWidget"),
             );
+            add(
+                if self.cfg.show_widget { MF_STRING | MF_CHECKED } else { MF_STRING },
+                CMD_SHOW_WIDGET,
+                i18n::t("menu.showWidget"),
+            );
             add(MF_STRING, CMD_SETTINGS, i18n::t("menu.settings"));
             add(MF_STRING, CMD_STOP_SOUND, i18n::t("menu.stopSound"));
             add(MF_STRING, CMD_CHECK_UPDATES, i18n::t("menu.checkUpdates"));
@@ -1000,6 +1006,21 @@ impl App {
                 if let Some(w) = &mut self.widget {
                     w.locked = self.cfg.lock_widget;
                 }
+            }
+            CMD_SHOW_WIDGET => {
+                self.cfg.show_widget = !self.cfg.show_widget;
+                self.cfg.save();
+                self.build_widget(); // respects show_widget: creates or destroys the pill
+                // Re-arm only the pill timers; TIMER_DATA (reminders/tray) keeps running untouched.
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), TIMER_POS);
+                    let _ = KillTimer(Some(self.hwnd), TIMER_WATCH);
+                    if self.widget.is_some() {
+                        SetTimer(Some(self.hwnd), TIMER_POS, 30_000, None);
+                        SetTimer(Some(self.hwnd), TIMER_WATCH, 1_000, None);
+                    }
+                }
+                self.update_tray_icon();
             }
             CMD_SETTINGS => self.run_settings(None),
             CMD_STOP_SOUND => audio::stop(),
