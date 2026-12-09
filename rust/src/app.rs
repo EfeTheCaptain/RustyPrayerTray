@@ -48,18 +48,19 @@ static DAILY_ICONS: [&[u8]; 4] = [
 
 const ORDER: [&str; 6] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
 
-/// Hijri day (1-30) -> MOON_ICONS index, following the 8-phase lunar cycle:
-/// new (1-2), waxing crescent (3-6), first quarter (7-8), waxing gibbous (9-12),
-/// full (13-15), waning gibbous (16-18), last quarter (19-21), waning crescent (22-30).
+/// Hijri day (1-30) -> MOON_ICONS index. The 30 days are split into eight equal 3.75-day
+/// buckets, rounded to whole days (4,4,3,4,4,4,3,4), so no phase holds the tray for long:
+/// new (1-4), waxing crescent (5-8), first quarter (9-11), waxing gibbous (12-15),
+/// full (16-19), waning gibbous (20-23), last quarter (24-26), waning crescent (27-30).
 fn moon_phase_idx(hijri_day: u32) -> usize {
     match hijri_day {
-        1..=2 => 0,
-        3..=6 => 1,
-        7..=8 => 2,
-        9..=12 => 3,
-        13..=15 => 4,
-        16..=18 => 5,
-        19..=21 => 6,
+        1..=4 => 0,
+        5..=8 => 1,
+        9..=11 => 2,
+        12..=15 => 3,
+        16..=19 => 4,
+        20..=23 => 5,
+        24..=26 => 6,
         _ => 7,
     }
 }
@@ -1427,5 +1428,46 @@ impl WindowHandler for App {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod moon_tests {
+    use super::*;
+
+    #[test]
+    fn every_moon_icon_is_distinct() {
+        for i in 0..MOON_ICONS.len() {
+            for j in (i + 1)..MOON_ICONS.len() {
+                assert_ne!(
+                    MOON_ICONS[i], MOON_ICONS[j],
+                    "moon_{} and moon_{} are the same image",
+                    i + 1,
+                    j + 1
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn buckets_cover_the_month_evenly() {
+        let mut sizes = [0usize; MOON_ICONS.len()];
+        for day in 1..=30u32 {
+            sizes[moon_phase_idx(day)] += 1;
+        }
+        assert_eq!(sizes.iter().sum::<usize>(), 30);
+        assert!(sizes.iter().all(|&n| n > 0), "a phase bucket is empty: {sizes:?}");
+        assert!(
+            sizes.iter().max().unwrap() - sizes.iter().min().unwrap() <= 1,
+            "buckets are not even: {sizes:?}"
+        );
+    }
+
+    #[test]
+    fn late_month_days_are_waning_crescent() {
+        for day in 27..=30 {
+            assert_eq!(moon_phase_idx(day), 7, "day {day} should be waning crescent");
+        }
+        assert_eq!(moon_phase_idx(1), 0);
     }
 }
