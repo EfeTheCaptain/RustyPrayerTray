@@ -3,7 +3,7 @@
 All notable changes to PrayerTray are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [1.2.2] - 2026-12-14
 
 ### Fixed
 - **The tray icon skipped the waning crescent** — `moon_8.ico` shipped as a byte-identical copy
@@ -12,6 +12,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   (the waxing crescent mirrored, lit on the left like the phase it follows), and the eight phases
   are spread evenly over the 30-day month (4,4,3,4,4,4,3,4 days) instead of the last bucket
   running nine days.
+
+## [Unreleased]
 
 ## [1.2.1] - 2026-12-03
 
