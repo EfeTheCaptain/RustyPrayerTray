@@ -36,3 +36,6 @@ Thumbs.db
 # Debug logs
 *.log
 prayertray_zdebug.log
+
+# GitHub Actions (manual releases only; do not track workflows)
+.github/
