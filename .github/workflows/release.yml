@@ -55,15 +55,40 @@ jobs:
           name: RustyPrayerTray-exes
           path: release/*.exe
 
+      - name: Stage release notes for the action
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag -replace '^v', ''
+          $cl = Get-Content docs/CHANGELOG.md
+          $start = -1; $end = $cl.Count
+          for ($i = 0; $i -lt $cl.Count; $i++) {
+            if ($cl[$i] -match "^## \[$([regex]::Escape($ver))\]\s") { $start = $i + 1 }
+            elseif ($start -ge 0 -and $cl[$i] -match '^## \[') { $end = $i; break }
+          }
+          if ($start -lt 0) { throw "CHANGELOG section for $tag not found" }
+          $section = ($cl[$start..($end - 1)] | Where-Object { $_.Trim() -ne '' }) -join "`r`n"
+          $notes = @"
+          **RustyPrayerTray $ver**
+
+          A small tray app that keeps your daily prayer times a glance away.
+
+          ### What's new in this version
+          $section
+
+          ### Download
+          **RustyPrayerTray-win-x64.exe** (~3.5 MB) - no runtime to install, runs on Windows 10/11. Download it, run it, and the tray icon appears. Right-click the tray icon to open Settings.
+          "@
+          Set-Content release-notes.md $notes -Encoding UTF8
+          Get-Content release-notes.md
+
       - name: Publish GitHub release
         if: ${{ startsWith(github.ref, 'refs/tags/') }}
         uses: softprops/action-gh-release@v2
         with:
           # Draft: assets get verified before users' update checks can see the release.
           draft: true
-          generate_release_notes: true
-          body: |
-            ### Download
-
-            **RustyPrayerTray-win-x64.exe** (~3.5 MB) — native app, no runtime needed, runs on Windows 10/11.
+          name: ${{ github.ref_name }}
+          body_path: release-notes.md
           files: release/RustyPrayerTray-win-x64.exe
