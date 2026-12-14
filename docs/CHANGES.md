@@ -99,3 +99,9 @@ FIX: render_buffer paints NO background at idle (alpha-0 bitmap); only a 10% tin
 GATES: Compiling crate, Finished 8.66s, 0 warnings.
 DEPLOY: killed 21028, portable + F:\Portable Apps\Prayer Tray updated, hash 0039BBBF verified, launched pid 14472, 23.3MB.
 TRADE-OFF: pill has no visible outline; click bounds are invisible but full rectangle.
+
+## 2026-12-14 - Release 1.2.3 prepared; GitHub publish blocked on auth
+CHANGELOG: added 1.2.3 section (transparent pill, full-pill click area, 0,0 reposition fix). Cargo.toml 0.0.0 -> 1.2.3 (lockfile follows). Commit 2824e29 'feat: transparent taskbar pill (1.2.3)' pushed to main; annotated tag v1.2.3 pushed.
+GATES: build v1.2.3 Finished 0 warnings; cargo test all pass; make-portable produced dist asset.
+BLOCKED: release create/delete via API returns 401 Requires authentication (no token available; GitHub MCP is read-only; gh CLI not installed). Asset + merged notes + finalize script staged in %TEMP%\opencode.
+NOTE: exe Windows FileVersion shows 0.0.0 - build.rs embeds a static manifest/rc with no version resource; unchanged since v1.2.2. In-app version comes from CARGO_PKG_VERSION (1.2.3) so update checks are correct.
