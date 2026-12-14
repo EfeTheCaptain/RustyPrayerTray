@@ -105,3 +105,11 @@ CHANGELOG: added 1.2.3 section (transparent pill, full-pill click area, 0,0 repo
 GATES: build v1.2.3 Finished 0 warnings; cargo test all pass; make-portable produced dist asset.
 BLOCKED: release create/delete via API returns 401 Requires authentication (no token available; GitHub MCP is read-only; gh CLI not installed). Asset + merged notes + finalize script staged in %TEMP%\opencode.
 NOTE: exe Windows FileVersion shows 0.0.0 - build.rs embeds a static manifest/rc with no version resource; unchanged since v1.2.2. In-app version comes from CARGO_PKG_VERSION (1.2.3) so update checks are correct.
+
+## 2026-12-14 - PUBLISHED: GitHub release v1.2.3 (v1.2.2 release removed)
+USER SAID: "use github mcp and "C:\Users\W11 Custom\.config\opencode\keys\github access token.txt""
+TOKEN SCOPES: delete:packages, repo, write:packages -> release write OK (MCP tools are read-only, so raw API used).
+STEPS: POST release v1.2.3 (id 480962027) with placeholder body -> PATCH full merged notes (3814 chars) -> POST asset RustyPrayerTray-win-x64.exe (3827200 bytes, 201) -> DELETE release v1.2.2 (id 480845570, 204).
+GOTCHA: PowerShell Invoke-RestMethod sent the JSON body in a way GitHub rejected with 422 'body is too long (max 125000)' even for 3.8KB. curl.exe with a UTF-8 (no BOM) JSON file via --data-binary worked (HTTP 200).
+RESULT: only live release = v1.2.3; notes keep v1.2.2 / v1.2.1 / v1.2.0 sections; tags v1.0.0, v1.1.0, v1.2.0, v1.2.1, v1.2.2, v1.2.3 all still present.
+URL: https://github.com/EfeTheCaptain/RustyPrayerTray/releases/tag/v1.2.3
