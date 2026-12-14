@@ -10,8 +10,10 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateRoundRectRgn, EndPaint, InvalidateRect, SetWindowRgn, PAINTSTRUCT,
+    CreateCompatibleDC, DeleteDC, DeleteObject, SelectObject,
+    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, HGDIOBJ,
 };
+use windows::Win32::Graphics::GdiPlus::GdipCreateHBITMAPFromBitmap;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_LBUTTON,
@@ -20,9 +22,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, DestroyWindow, GetCursorPos, HICON, IMAGE_ICON, IsWindowVisible, LoadImageW, LR_DEFAULTSIZE,
     LR_LOADFROMFILE, MoveWindow, PostMessageW, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, EVENT_OBJECT_REORDER, EVENT_SYSTEM_FOREGROUND, SW_HIDE, SW_SHOWNA, WINEVENT_OUTOFCONTEXT,
-    WM_APP, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT,
-    WM_RBUTTONUP, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
-    GWLP_HWNDPARENT, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
+    WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_RBUTTONUP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    GWLP_HWNDPARENT, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, ULW_ALPHA, UpdateLayeredWindow,
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -90,7 +92,6 @@ pub struct Widget {
     h: i32,
     scale: f32,
     last_rect: RECT,
-    buffer: Option<Bitmap>,
     measure_bmp: Bitmap,
     fg_hook: HWINEVENTHOOK,
     reorder_hook: HWINEVENTHOOK,
@@ -151,7 +152,6 @@ impl Widget {
             h: 32,
             scale: if scale > 0.0 { scale } else { 1.0 },
             last_rect: RECT::default(),
-            buffer: None,
             measure_bmp: Bitmap::new(1, 1),
             fg_hook: HWINEVENTHOOK::default(),
             reorder_hook: HWINEVENTHOOK::default(),
@@ -161,7 +161,7 @@ impl Widget {
         let hwnd = window::create(
             w!("RustyPrayerTrayWidget"),
             w!(""),
-            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             WS_POPUP | WS_VISIBLE,
             0,
             0,
@@ -285,7 +285,6 @@ impl Widget {
         self.last_data_has_icon = self.has_icon;
         self.resize_to_content();
         self.render_buffer();
-        self.invalidate();
     }
 
     pub fn set_icon_bytes(&mut self, bytes: &[u8]) {
@@ -576,11 +575,11 @@ impl Widget {
             self.reset_slots(); // digit basis is DPI-dependent too
             self.resize_to_content();
             self.render_buffer();
-            self.invalidate();
         }
 
         let Some((strip, right_edge, left_edge)) = self.strip() else { return };
 
+        let prev_w = self.w;
         let strip_h = strip.bottom - strip.top;
         self.h = self.s(32.0).min(strip_h - self.s(4.0));
         let y = strip.top + (strip_h - self.h) / 2;
@@ -599,28 +598,24 @@ impl Widget {
             let _ = MoveWindow(self.hwnd, x, y, self.w, self.h, true);
         }
         self.update_region();
+        // A layered window's surface is sized by UpdateLayeredWindow, so a geometry change
+        // must re-present; otherwise the bitmap keeps the pre-resize dimensions.
+        if self.w != prev_w {
+            self.render_buffer();
+        }
     }
 
     fn update_region(&self) {
-        let r = self.s(8.0);
-        unsafe {
-            let rgn = CreateRoundRectRgn(0, 0, self.w + 1, self.h + 1, r * 2, r * 2);
-            let _ = SetWindowRgn(self.hwnd, Some(rgn), true); // window takes ownership
-        }
-    }
-
-    fn invalidate(&self) {
-        if !self.hwnd.is_invalid() {
-            unsafe {
-                let _ = InvalidateRect(Some(self.hwnd), None, false);
-            }
-        }
+        // Intentionally a no-op: a SetWindowRgn (or any region) clips the layered surface,
+        // and transparent pixels inside the clip never reach this HWND, so clicks between
+        // letters fell through to the taskbar. With no region the window stays rectangular
+        // and fully hit-testable; the rounded pill look comes from the painted bitmap.
+        let _ = self;
     }
 
     pub fn rerender(&mut self) {
         self.resize_to_content();
         self.render_buffer();
-        self.invalidate();
     }
 
     fn render_buffer(&mut self) {
@@ -628,7 +623,8 @@ impl Widget {
         let bmp = Bitmap::new(self.w.max(1), self.h.max(1));
         {
             let g = Graphics::from_bitmap(&bmp);
-            g.clear(if self.hover { pal.bg_hover } else { pal.bg });
+            // Transparent background: fresh 32bppARGB bitmap is alpha-0 everywhere.
+            // Only the hover tint (drawn first, under text/icon) has alpha > 0.
 
             let cy = (self.h / 2) as f32;
             let f_main = self.main_font();
@@ -638,6 +634,15 @@ impl Widget {
 
             let text = SolidBrush::new(pal.text);
             let good = SolidBrush::new(theme::urgency(&pal, self.urgency));
+            let shadow = SolidBrush::new(if pal.is_dark { 0x8000_0000u32 } else { 0x80FF_FFFFu32 });
+            // No background is painted: the pill stays fully transparent. The window is
+            // rectangular so the whole pill area still receives clicks; hover feedback
+            // comes from the text-shadowed content and a whisper-thin tint only on hover.
+            if self.hover {
+                let r = self.s(8.0);
+                let tint = if pal.is_dark { 0x1AFF_FFFFu32 } else { 0x1A00_0000u32 };
+                g.fill_rounded(&SolidBrush::new(tint), gdip::rectf(0.0, 0.0, wf, hf), r as f32);
+            }
 
             let rect = |x: f32, w: f32| gdip::rectf(x, 0.0, w, hf);
             let has_icon = self.has_icon && !self.icon.0.is_null();
@@ -654,9 +659,11 @@ impl Widget {
                     wf - self.s(12.0) as f32 - self.s(8.0) as f32
                 };
                 if !self.name.is_empty() {
+                    { let mut sr = rect(0.0, xr); sr.X += 1.0; sr.Y += 1.0; g.draw_string(&self.name, &f_main, &shadow, sr, &far); }
                     g.draw_string(&self.name, &f_main, &text, rect(0.0, xr), &far);
                     xr -= self.measure(&self.name, &f_main) + self.s(8.0) as f32;
                 }
+                { let mut sr = rect(0.0, xr); sr.X += 1.0; sr.Y += 1.0; g.draw_string(&self.count, &f_count, &shadow, sr, &far); }
                 g.draw_string(&self.count, &f_count, &good, rect(0.0, xr), &far);
             } else {
                 let sf = StringFormat::new(gdip::ALIGN_NEAR, gdip::ALIGN_CENTER);
@@ -669,24 +676,61 @@ impl Widget {
                     (self.s(12.0) + self.s(8.0)) as f32
                 };
                 if !self.name.is_empty() {
+                    { let mut sr = rect(x, wf); sr.X += 1.0; sr.Y += 1.0; g.draw_string(&self.name, &f_main, &shadow, sr, &sf); }
                     g.draw_string(&self.name, &f_main, &text, rect(x, wf), &sf);
                     x += self.measure(&self.name, &f_main) + self.s(8.0) as f32;
                 }
+                { let mut sr = rect(x, wf); sr.X += 1.0; sr.Y += 1.0; g.draw_string(&self.count, &f_count, &shadow, sr, &sf); }
                 g.draw_string(&self.count, &f_count, &good, rect(x, wf), &sf);
             }
         }
-        self.buffer = Some(bmp);
+        self.present(&bmp);
     }
 
-    fn paint(&mut self) {
-        let mut ps = PAINTSTRUCT::default();
-        let hdc = unsafe { BeginPaint(self.hwnd, &mut ps) };
-        if let Some(buf) = &self.buffer {
-            let g = Graphics::from_hdc(hdc);
-            g.draw_bitmap(buf, 0, 0);
+    fn present(&self, bmp: &Bitmap) {
+        use windows::Win32::Foundation::{POINT, SIZE};
+        use windows::Win32::Graphics::Gdi::HBITMAP;
+        let mut hbmp = HBITMAP::default();
+        let status = unsafe {
+            GdipCreateHBITMAPFromBitmap(
+                bmp.0 as *mut windows::Win32::Graphics::GdiPlus::GpBitmap,
+                &mut hbmp,
+                0,
+            )
+        };
+        if status != windows::Win32::Graphics::GdiPlus::Ok || hbmp.is_invalid() {
+            return;
         }
         unsafe {
-            let _ = EndPaint(self.hwnd, &ps);
+            let hdc = CreateCompatibleDC(None);
+            if hdc.is_invalid() {
+                let _ = DeleteObject(HGDIOBJ(hbmp.0));
+                return;
+            }
+            let old = SelectObject(hdc, HGDIOBJ(hbmp.0));
+            let mut blend = BLENDFUNCTION::default();
+            blend.BlendOp = AC_SRC_OVER as u8;
+            blend.BlendFlags = 0;
+            blend.SourceConstantAlpha = 255;
+            blend.AlphaFormat = AC_SRC_ALPHA as u8;
+            let size = SIZE { cx: self.w, cy: self.h };
+            let pt_src = POINT { x: 0, y: 0 };
+            // pptdst = None keeps the window where SetWindowPos/WM_WINDOWPOSCHANGING put it.
+            // Passing a POINT here makes UpdateLayeredWindow MOVE the window (it landed at 0,0).
+            let _ = UpdateLayeredWindow(
+                self.hwnd,
+                None,
+                None,
+                Some(&size),
+                Some(hdc),
+                Some(&pt_src),
+                windows::Win32::Foundation::COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            );
+            let _ = SelectObject(hdc, old);
+            let _ = DeleteDC(hdc);
+            let _ = DeleteObject(HGDIOBJ(hbmp.0));
         }
     }
 
@@ -706,12 +750,7 @@ impl Widget {
 impl WindowHandler for Widget {
     fn message(&mut self, _hwnd: HWND, msg: u32, _wparam: WPARAM, _lparam: LPARAM) -> Option<LRESULT> {
         match msg {
-            WM_ERASEBKGND => Some(LRESULT(1)),
             WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
-            WM_PAINT => {
-                self.paint();
-                Some(LRESULT(0))
-            }
             WM_LBUTTONDOWN => {
                 let mut pt = Default::default();
                 if unsafe { GetCursorPos(&mut pt) }.is_ok() {
@@ -735,7 +774,6 @@ impl WindowHandler for Widget {
                 if !self.hover {
                     self.hover = true;
                     self.render_buffer();
-                    self.invalidate();
                 }
                 None
             }
@@ -744,7 +782,6 @@ impl WindowHandler for Widget {
                 if self.hover {
                     self.hover = false;
                     self.render_buffer();
-                    self.invalidate();
                 }
                 None
             }

@@ -1,6 +1,6 @@
 [package]
 name = "rusty_prayer_tray"
-version = "0.0.0"
+version = "1.2.3"
 edition = "2021"
 description = "Prayer times in the Windows taskbar — native, zero dependencies"
 license = "MIT"

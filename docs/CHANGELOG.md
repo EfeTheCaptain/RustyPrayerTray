@@ -15,6 +15,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-14
+
+### Changed
+- **The taskbar pill lost its solid background** — the capsule is now fully transparent, so it
+  sits naturally on a clear or custom taskbar instead of looking like a grey block. Only the text
+  and the icon are painted; the text carries a subtle 1px shadow so it stays readable on bright or
+  busy wallpapers. Hovering the pill shows a faint rounded tint for a moment, which is also the
+  only visible hint of where the pill sits.
+- **The whole pill is clickable** — with no visible background it matters that the gaps between
+  letters still respond, so the window keeps a rectangular hit area covering the entire capsule:
+  left-click opens the popup, right-click opens the menu, and dragging works anywhere on the pill,
+  not just on glyphs.
+
+### Fixed
+- **The pill jumped to the top-left of the screen** — the transparent-painting rewrite let the
+  window reposition itself to (0,0) on every repaint. It now stays anchored in the taskbar strip,
+  including after drags, DPI changes and monitor moves.
+
 ## [1.2.1] - 2026-12-03
 
 ### Added
